@@ -1,0 +1,21 @@
+SecureShare - Secure Document Sharing System
+Usman Akbar (24MDBCS675) - UET Mardan
+Information Security Semester Project - Sir Taseer Ullah
+
+This is a Flask web application that runs locally (browser cryptography
+needs a real server for accounts and sharing).
+
+RUN ON WINDOWS:
+1. Install Python 3.11+ (tick "Add Python to PATH")
+2. In the SecureShare folder:
+   python -m venv .venv
+   .venv\Scripts\activate
+   pip install -r requirements.txt
+   python app.py
+3. Open http://127.0.0.1:5000
+
+DEMO ACCOUNTS:
+Admin:    admin@secureshare.local / Admin@123
+Sender:   usman@secureshare.local / Usman@123
+Receiver: ali@secureshare.local   / Ali@12345
+Vault passphrase for demo keys: vault123
