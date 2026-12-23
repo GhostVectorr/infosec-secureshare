@@ -1,0 +1,67 @@
+{% extends "base.html" %}{% block content %}
+<h3>Upload &amp; Share Document</h3>
+<p class="text-muted">The file is encrypted in this browser. The server receives
+only the encrypted file, the wrapped key and your signature.</p>
+<div class="card shadow-sm"><div class="card-body">
+<label class="form-label">Title</label><input class="form-control" id="title">
+<label class="form-label mt-2">Description</label><input class="form-control" id="desc">
+<label class="form-label mt-2">Document (PDF, DOCX or TXT, max 10 MB)</label>
+<input class="form-control" type="file" id="file" accept=".pdf,.docx,.txt">
+<label class="form-label mt-2">Recipient</label>
+<select class="form-select" id="recipient">
+{% for u in users %}<option value="{{u.id}}">{{u.name}} ({{u.email}})</option>{% endfor %}
+</select>
+<div class="row mt-2"><div class="col-md-6">
+<label class="form-label">Expiry</label>
+<select class="form-select" id="expiry">
+<option value="1h">1 hour</option><option value="24h">24 hours</option>
+<option value="7d" selected>7 days</option><option value="custom">Custom date</option>
+<option value="none">No expiry</option></select>
+<input class="form-control mt-1" type="datetime-local" id="customExpiry"></div>
+<div class="col-md-6"><label class="form-label">Download permission</label>
+<select class="form-select" id="allowDownload">
+<option value="1">Receiver may download</option>
+<option value="0">View/verify only in app</option></select></div></div>
+<label class="form-label mt-2">Your vault passphrase (to sign)</label>
+<input class="form-control" type="password" id="vaultPass">
+<button class="btn btn-primary mt-3" id="shareBtn">Encrypt &amp; share</button>
+<p class="small mt-2" id="status"></p>
+</div></div>{% endblock %}
+{% block scripts %}<script>
+const csrf='{{ csrf_token() }}';
+document.getElementById('shareBtn').onclick=async()=>{
+ const st=document.getElementById('status'); const f=document.getElementById('file').files[0];
+ if(!f){st.textContent='Choose a file first.';return;}
+ st.textContent='Encrypting in browser...';
+ try{
+  const rid=document.getElementById('recipient').value;
+  const rk=await (await fetch('/api/recipient-key/'+rid)).json();
+  const vault=await (await fetch('/api/my-vault')).json();
+  if(vault.error) throw new Error('You have no active keys. Generate keys first.');
+  const keys=await unlockVault(vault.encrypted_private_backup,
+    document.getElementById('vaultPass').value);
+  const buf=await f.arrayBuffer();
+  const docId=crypto.randomUUID();
+  const out=await encryptForRecipient(buf, rk.enc_public_key, keys.signPrivate,
+    {document_id:docId, sender_id:{{ current_user.id }}, recipient_id:parseInt(rid),
+     filename:f.name, file_size:f.size});
+  const fd=new FormData();
+  fd.append('csrf_token',csrf);
+  fd.append('encrypted_file', new Blob([out.ciphertext]), 'encrypted.bin');
+  fd.append('document_id',docId); fd.append('recipient_id',rid);
+  fd.append('title',document.getElementById('title').value||f.name);
+  fd.append('description',document.getElementById('desc').value);
+  fd.append('original_filename',f.name); fd.append('file_size',f.size);
+  fd.append('sha256',out.sha256); fd.append('manifest',out.manifest);
+  fd.append('signature',out.signature); fd.append('nonce',out.nonce);
+  fd.append('wrapped_key',out.wrapped_key);
+  fd.append('expiry',document.getElementById('expiry').value);
+  fd.append('custom_expiry',document.getElementById('customExpiry').value);
+  fd.append('allow_download',document.getElementById('allowDownload').value);
+  const res=await fetch('/documents/share',{method:'POST',body:fd});
+  const data=await res.json();
+  if(!res.ok) throw new Error(data.error||'Share failed');
+  st.innerHTML='Shared successfully. SHA-256: <code>'+out.sha256+'</code>';
+ }catch(e){st.textContent='Failed: '+e.message+' (wrong vault passphrase?)';}
+};
+</script>{% endblock %}

@@ -1,0 +1,17 @@
+{% extends "base.html" %}{% block content %}
+<h3>Dashboard</h3>
+{% if not has_key %}<div class="alert alert-warning">You have no active keys.
+Go to <a href="{{ url_for('keys_page') }}">Key Management</a> and generate keys.</div>{% endif %}
+<div class="row g-3">
+<div class="col-md-4"><div class="card shadow-sm"><div class="card-body">
+<h2>{{sent}}</h2><p class="mb-0">Sent documents</p></div></div></div>
+<div class="col-md-4"><div class="card shadow-sm"><div class="card-body">
+<h2>{{received}}</h2><p class="mb-0">Received documents</p></div></div></div>
+<div class="col-md-4"><div class="card shadow-sm"><div class="card-body">
+<a class="btn btn-primary" href="{{ url_for('upload') }}">Upload &amp; share document</a>
+</div></div></div></div>
+<h5 class="mt-4">Recent activity</h5>
+<table class="table table-sm"><tr><th>Action</th><th>Result</th><th>Time</th></tr>
+{% for l in logs %}<tr><td>{{l.action}}</td>
+<td>{{'OK' if l.success else 'Failed'}}</td><td>{{l.created_at}}</td></tr>{% endfor %}
+</table>{% endblock %}

@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block content %}
+<h3>Sent Documents</h3>
+<table class="table"><tr><th>Title</th><th>File</th><th>Shared with</th>
+<th>Expiry</th><th>Status</th><th>Action</th></tr>
+{% for d in docs %}{% for s in d.shares %}<tr>
+<td>{{d.title}}</td><td>{{d.original_filename}}</td>
+<td>{{s.recipient.name}} ({{s.recipient.email}})</td>
+<td>{{s.expires_at or 'No expiry'}}</td>
+<td>{% if s.revoked %}<span class="badge bg-danger">Revoked</span>
+{% else %}<span class="badge bg-success">Active</span>{% endif %}</td>
+<td><a class="btn btn-sm btn-outline-primary" href="{{ url_for('verify_page', share_id=s.id) }}">History / Verify</a>
+{% if not s.revoked %}<form method="post" class="d-inline"
+ action="{{ url_for('revoke_share', share_id=s.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button class="btn btn-sm btn-outline-danger">Revoke</button></form>{% endif %}</td>
+</tr>{% endfor %}{% endfor %}</table>
+<p class="small text-muted">Revocation blocks future access in this app. It cannot
+delete copies the receiver already downloaded.</p>{% endblock %}

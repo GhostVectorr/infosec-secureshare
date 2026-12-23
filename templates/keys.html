@@ -1,0 +1,43 @@
+{% extends "base.html" %}{% block content %}
+<h3>Key Management</h3>
+<p class="text-muted">Two separate RSA-3072 pairs: RSA-OAEP for encryption,
+RSA-PSS for signing. Private keys exist only inside your encrypted backup,
+protected by your vault passphrase. Losing the passphrase without a backup
+means losing access to documents shared to those keys.</p>
+<table class="table"><tr><th>Version</th><th>Encryption fingerprint</th>
+<th>Signing fingerprint</th><th>Status</th><th>Created</th></tr>
+{% for k in keys %}<tr><td>{{k.version}}</td>
+<td><code class="small">{{k.enc_fingerprint[:32]}}...</code></td>
+<td><code class="small">{{k.sign_fingerprint[:32]}}...</code></td>
+<td>{% if k.revoked %}<span class="badge bg-danger">Revoked</span>
+{% else %}<span class="badge bg-success">Active</span>{% endif %}</td>
+<td>{{k.created_at}}</td></tr>{% endfor %}</table>
+<div class="card shadow-sm"><div class="card-body">
+<h5>Rotate / generate new keys</h5>
+<label class="form-label">New vault passphrase</label>
+<input class="form-control" type="password" id="vaultPass">
+<button class="btn btn-primary mt-2" id="rotateBtn">Generate new key pair (rotation)</button>
+<a class="btn btn-outline-secondary mt-2" href="{{ url_for('keys_backup') }}">
+Download encrypted private-key backup</a>
+<form method="post" action="{{ url_for('keys_revoke') }}" class="d-inline">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button class="btn btn-outline-danger mt-2">Revoke current keys</button></form>
+<p class="small mt-2" id="status"></p>
+<p class="small text-muted">Rotation revokes the old version for new shares.
+Old documents still need the old private key, so keep the old backup safe.</p>
+</div></div>{% endblock %}
+{% block scripts %}<script>
+document.getElementById('rotateBtn').onclick=async()=>{
+ const st=document.getElementById('status');
+ st.textContent='Generating RSA-3072 keys...';
+ try{
+  const k=await generateKeys(document.getElementById('vaultPass').value);
+  const res=await fetch('/keys/save',{method:'POST',
+   headers:{'Content-Type':'application/json','X-CSRFToken':'{{ csrf_token() }}'},
+   body:JSON.stringify(k)});
+  const d=await res.json();
+  st.textContent='New keys saved, version '+d.version+'. Reloading...';
+  setTimeout(()=>location.reload(),800);
+ }catch(e){st.textContent='Failed: '+e.message;}
+};
+</script>{% endblock %}

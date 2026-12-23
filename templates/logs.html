@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% block content %}
+<h3>My Security Activity</h3>
+<table class="table table-sm"><tr><th>Action</th><th>Result</th><th>Detail</th><th>Time</th></tr>
+{% for l in logs %}<tr><td>{{l.action}}</td><td>{{'OK' if l.success else 'Failed'}}</td>
+<td>{{l.detail}}</td><td>{{l.created_at}}</td></tr>{% endfor %}</table>{% endblock %}

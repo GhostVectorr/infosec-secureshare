@@ -1,0 +1,11 @@
+{% extends "base.html" %}{% block content %}
+<h3>Received Documents</h3>
+<table class="table"><tr><th>Title</th><th>From</th><th>File</th><th>Expiry</th><th>Status</th><th></th></tr>
+{% for s in shares %}<tr><td>{{s.document.title}}</td>
+<td>{{s.document.sender.name}}</td><td>{{s.document.original_filename}}</td>
+<td>{{s.expires_at or 'No expiry'}}</td>
+<td>{% if s.revoked %}<span class="badge bg-danger">Revoked</span>
+{% elif s.expires_at and s.expires_at < now %}<span class="badge bg-secondary">Expired</span>
+{% else %}<span class="badge bg-success">Active</span>{% endif %}</td>
+<td><a class="btn btn-sm btn-primary" href="{{ url_for('verify_page', share_id=s.id) }}">Verify &amp; open</a></td>
+</tr>{% endfor %}</table>{% endblock %}

@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<h3>Security Alerts &amp; Audit Log</h3>
+<p>Audit chain: {% if chain_ok %}<span class="badge bg-success">INTACT</span>
+{% else %}<span class="badge bg-danger">BROKEN</span>{% endif %}</p>
+<h5>Alerts</h5>
+<table class="table table-sm"><tr><th>Type</th><th>Detail</th><th>Severity</th><th>Time</th></tr>
+{% for a in alerts %}<tr><td>{{a.kind}}</td><td>{{a.detail}}</td><td>{{a.severity}}</td>
+<td>{{a.created_at}}</td></tr>{% endfor %}</table>
+<h5>Audit events (hash-linked)</h5>
+<table class="table table-sm"><tr><th>Actor</th><th>Event</th><th>Detail</th><th>Hash</th><th>Time</th></tr>
+{% for e in audit_events %}<tr><td>{{e.actor}}</td><td>{{e.event}}</td><td>{{e.detail}}</td>
+<td><code class="small">{{e.event_hash[:12]}}...</code></td><td>{{e.created_at}}</td></tr>
+{% endfor %}</table>{% endblock %}

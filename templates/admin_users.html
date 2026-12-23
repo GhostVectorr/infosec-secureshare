@@ -1,0 +1,13 @@
+{% extends "base.html" %}{% block content %}
+<h3>User Management</h3>
+<table class="table"><tr><th>Name</th><th>Email</th><th>Role</th><th>Failed logins</th>
+<th>Status</th><th>Action</th></tr>
+{% for u in users %}<tr><td>{{u.name}}</td><td>{{u.email}}</td><td>{{u.role}}</td>
+<td>{{u.failed_logins}}</td>
+<td>{% if u.is_active_account %}<span class="badge bg-success">Active</span>
+{% else %}<span class="badge bg-danger">Deactivated</span>{% endif %}</td>
+<td><form method="post" action="{{ url_for('admin_toggle', uid=u.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button class="btn btn-sm btn-outline-secondary">
+{{ 'Deactivate' if u.is_active_account else 'Activate' }}</button></form></td></tr>
+{% endfor %}</table>{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base.html" %}{% block content %}
+<div class="row justify-content-center"><div class="col-md-6"><div class="card shadow">
+<div class="card-body"><h3>Register</h3>
+<p class="small text-muted">Your two RSA-3072 key pairs are generated in this browser.
+Only public keys and the encrypted private-key backup are sent to the server.
+<b>Remember your vault passphrase</b> - without it (and without a backup)
+your private keys cannot be recovered.</p>
+<form method="post" id="regForm"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label class="form-label">Full name</label><input class="form-control" name="name" required>
+<label class="form-label mt-2">Email</label><input class="form-control" name="email" type="email" required>
+<label class="form-label mt-2">Login password (8+)</label>
+<input class="form-control" type="password" name="password" minlength="8" required>
+<label class="form-label mt-2">Vault passphrase (protects private keys)</label>
+<input class="form-control" type="password" id="vaultPass" minlength="6" required>
+<input type="hidden" name="enc_public_key" id="encPub">
+<input type="hidden" name="sign_public_key" id="signPub">
+<input type="hidden" name="encrypted_private_backup" id="backup">
+<button class="btn btn-primary w-100 mt-3" id="regBtn">Generate keys &amp; register</button>
+<p class="small mt-2" id="regStatus"></p></form>
+</div></div></div></div>{% endblock %}
+{% block scripts %}<script>
+document.getElementById('regForm').addEventListener('submit', async e=>{
+  e.preventDefault();
+  const st=document.getElementById('regStatus');
+  st.textContent='Generating RSA-3072 keys in your browser, please wait...';
+  document.getElementById('regBtn').disabled=true;
+  try{
+    const k=await generateKeys(document.getElementById('vaultPass').value);
+    document.getElementById('encPub').value=k.enc_public_key;
+    document.getElementById('signPub').value=k.sign_public_key;
+    document.getElementById('backup').value=k.encrypted_private_backup;
+    e.target.submit();
+  }catch(err){st.textContent='Key generation failed: '+err.message;
+    document.getElementById('regBtn').disabled=false;}
+});
+</script>{% endblock %}

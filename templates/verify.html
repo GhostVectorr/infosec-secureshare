@@ -1,0 +1,57 @@
+{% extends "base.html" %}{% block content %}
+<h3>Document Verification</h3>
+<div class="card shadow-sm position-relative overflow-hidden"><div class="card-body">
+<div class="watermark">{{ current_user.name }} · {{ current_user.email }}</div>
+<p><b>Title:</b> {{doc.title}}<br><b>File:</b> {{doc.original_filename}}
+({{doc.file_size}} bytes)<br>
+<b>Sender:</b> {{doc.sender.name}} ({{doc.sender.email}})<br>
+<b>Sender signing-key fingerprint:</b> <code class="small">{{sender_fingerprint}}</code><br>
+<b>Original SHA-256:</b> <code class="small">{{doc.sha256}}</code><br>
+<b>Download allowed:</b> {{ 'Yes' if share.allow_download else 'No (view in app only)' }}</p>
+<label class="form-label">Your vault passphrase</label>
+<input class="form-control" type="password" id="vaultPass">
+<button class="btn btn-primary mt-3" id="openBtn">Verify signature, decrypt &amp; check integrity</button>
+<div id="result" class="mt-3"></div>
+<pre id="preview" class="bg-light p-3 mt-3" style="white-space:pre-wrap"></pre>
+</div></div>
+<p class="small text-muted mt-2">The watermark shows who opened this preview.
+It discourages casual sharing but cannot stop screenshots or external copies.</p>
+{% endblock %}
+{% block scripts %}<script>
+const csrf='{{ csrf_token() }}', shareId={{ share.id }};
+async function logEvent(action,success,detail){
+ await fetch('/api/log-event',{method:'POST',
+  headers:{'Content-Type':'application/json','X-CSRFToken':csrf},
+  body:JSON.stringify({action,success,detail,document_id:'{{doc.id}}'})});}
+document.getElementById('openBtn').onclick=async()=>{
+ const r=document.getElementById('result');
+ try{
+  const meta=await (await fetch('/api/share/'+shareId+'/meta')).json();
+  const vault=await (await fetch('/api/my-vault')).json();
+  const keys=await unlockVault(vault.encrypted_private_backup,
+    document.getElementById('vaultPass').value);
+  const cipher=await (await fetch('/api/share/'+shareId+'/payload')).arrayBuffer();
+  const out=await decryptReceived(cipher, meta, keys.encPrivate);
+  r.innerHTML=
+   '<div class="alert '+(out.sigOk?'alert-success':'alert-danger')+'">Signature: '+
+   (out.sigOk?'VALID - sender verified':'INVALID - do not trust')+'</div>'+
+   '<div class="alert '+(out.hashOk?'alert-success':'alert-danger')+'">Integrity: '+
+   (out.hashOk?'SHA-256 matches - document not tampered':'HASH MISMATCH - tampered!')+
+   '<br><code class="small">Received: '+out.receivedHash+'</code></div>';
+  await logEvent('verify', out.sigOk && out.hashOk,
+    'signature='+(out.sigOk?'valid':'invalid')+' hash='+(out.hashOk?'match':'mismatch'));
+  if(meta.filename.endsWith('.txt'))
+    document.getElementById('preview').textContent=new TextDecoder().decode(out.plain);
+  if(meta.allow_download && out.sigOk && out.hashOk){
+    const a=document.createElement('a');
+    a.href=URL.createObjectURL(new Blob([out.plain]));
+    a.download=meta.filename; a.className='btn btn-success';
+    a.textContent='Download authentic document'; r.appendChild(a);
+  }
+ }catch(e){
+  r.innerHTML='<div class="alert alert-danger">Decryption/verification failed: '+
+   e.message+'. Wrong vault passphrase, wrong recipient, or tampered document.</div>';
+  await logEvent('decrypt-fail', false, e.message);
+ }
+};
+</script>{% endblock %}

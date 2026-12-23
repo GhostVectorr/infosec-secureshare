@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block content %}
+<div class="row justify-content-center"><div class="col-md-5"><div class="card shadow">
+<div class="card-body"><h3>Forgot password</h3>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<label class="form-label">Email</label><input class="form-control" name="email" required>
+<button class="btn btn-primary w-100 mt-3">Issue reset</button></form>
+<p class="small mt-2">Student project: no email server is configured, so the
+temporary password is shown on screen. In real deployment it must be emailed.</p>
+</div></div></div></div>{% endblock %}

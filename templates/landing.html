@@ -1,0 +1,27 @@
+{% extends "base.html" %}{% block content %}
+<div class="row align-items-center py-5"><div class="col-md-7">
+<h1 class="display-5 fw-bold" style="color:#0b2a5b">SecureShare</h1>
+<p class="lead">Secure Document Sharing System using Hybrid Cryptography,
+Digital Signatures and Access Control.</p>
+<p>Documents are encrypted in your browser with <b>AES-256-GCM</b>. The AES key is
+protected with the receiver's <b>RSA-OAEP</b> public key, the document manifest is
+signed with <b>RSA-PSS</b>, and <b>SHA-256</b> detects any tampering.
+The server never sees your plain document or private key.</p>
+<a class="btn btn-primary btn-lg" href="{{ url_for('register') }}">Create account</a>
+<a class="btn btn-outline-primary btn-lg" href="{{ url_for('login') }}">Login</a>
+</div><div class="col-md-5"><div class="card shadow"><div class="card-body">
+<h5>Demo accounts (for sir)</h5>
+<ul class="mb-0">
+<li>Admin: admin@secureshare.local / Admin@123</li>
+<li>Sender: usman@secureshare.local / Usman@123</li>
+<li>Receiver: ali@secureshare.local / Ali@12345</li>
+<li>Vault passphrase (demo keys): vault123</li></ul>
+</div></div></div></div>
+<div class="row g-3">
+{% for t,d in [('AES-256-GCM','Authenticated encryption of the document in the browser.'),
+('RSA-OAEP + RSA-PSS','Key wrapping and digital signatures, separate key pairs.'),
+('Access Control','Expiry, revocation, download permission and access history.'),
+('Security Monitoring','Failed-login lockout, alerts and hash-linked audit log.')] %}
+<div class="col-md-3"><div class="card h-100 shadow-sm"><div class="card-body">
+<h6>{{t}}</h6><p class="small mb-0">{{d}}</p></div></div></div>{% endfor %}
+</div>{% endblock %}

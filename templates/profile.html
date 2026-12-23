@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block content %}
+<h3>Profile &amp; Settings</h3>
+<p><b>{{current_user.name}}</b> ({{current_user.email}}) - role: {{current_user.role}}</p>
+<div class="card shadow-sm mb-3"><div class="card-body"><h5>Change password</h5>
+<form method="post"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="password">
+<label class="form-label">Old password</label><input class="form-control" type="password" name="old">
+<label class="form-label mt-2">New password</label><input class="form-control" type="password" name="new">
+<button class="btn btn-primary mt-2">Change</button></form></div></div>
+<div class="card shadow-sm"><div class="card-body"><h5>Two-factor authentication (TOTP)</h5>
+<p>Status: {{ 'ON' if current_user.totp_secret else 'OFF' }}</p>
+<form method="post" class="d-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="totp">
+<button class="btn btn-outline-primary">Enable / regenerate secret</button></form>
+<form method="post" class="d-inline"><input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<input type="hidden" name="action" value="totp-off">
+<button class="btn btn-outline-danger">Disable</button></form>
+</div></div>{% endblock %}
