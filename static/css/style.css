@@ -1,0 +1,7 @@
+body{background:#f4f7fc}
+.sidebar{background:#0b2a5b;min-height:100vh;width:240px;flex-shrink:0}
+.sidebar a{display:block;color:#dbe7ff;text-decoration:none;padding:.45rem .6rem;border-radius:.4rem}
+.sidebar a:hover{background:#14407f;color:#fff}
+.watermark{position:absolute;inset:auto 0 45% 0;text-align:center;font-size:1.4rem;
+ color:rgba(11,42,91,.14);transform:rotate(-18deg);pointer-events:none;font-weight:700}
+@media(max-width:768px){.sidebar{width:100%;min-height:auto}}
