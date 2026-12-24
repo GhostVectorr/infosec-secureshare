@@ -11,6 +11,14 @@ The browser does the real cryptography (Web Crypto API):
 The server only stores: encrypted file, wrapped AES key, signature,
 public keys and encrypted private-key backups. It never sees the
 plain document, the AES key, or a plain private key.
+
+External link sharing (email / WhatsApp): the receiver has no account,
+so there is no RSA public key to wrap with. Instead the sender sets a
+share password; the browser derives the AES-256 key from that password
+with PBKDF2 (150,000 iterations, random salt) and encrypts the file.
+The sender copies an unguessable link (/s/<token>) and sends it by
+WhatsApp or email, and tells the password separately. The server never
+receives the share password, so the link alone cannot open the file.
 """
 import os, json, hashlib, secrets, base64, uuid
 from datetime import datetime, timedelta, timezone
@@ -96,6 +104,31 @@ class Share(db.Model):
     created_at = db.Column(db.DateTime, default=now)
     document = db.relationship("Document", backref="shares")
     recipient = db.relationship("User", backref="received_shares")
+
+
+class ExternalShare(db.Model):
+    """Password-protected link share for a person WITHOUT an account.
+
+    The file key is derived in the browser from the sender-chosen share
+    password (PBKDF2 + random salt). The password itself is never sent
+    to or stored on the server - only the salt. The token makes the link
+    unguessable; the password is the real protection, so even a leaked
+    link cannot open the file.
+    """
+    id = db.Column(db.Integer, primary_key=True)
+    document_id = db.Column(db.String(36), db.ForeignKey("document.id"), nullable=False)
+    token = db.Column(db.String(64), unique=True, index=True, nullable=False)
+    recipient_label = db.Column(db.String(160), default="")  # name/email, optional
+    salt = db.Column(db.String(64))          # PBKDF2 salt, base64
+    allow_download = db.Column(db.Boolean, default=True)
+    expires_at = db.Column(db.DateTime)
+    revoked = db.Column(db.Boolean, default=False)
+    failed_attempts = db.Column(db.Integer, default=0)
+    locked_until = db.Column(db.DateTime)
+    access_count = db.Column(db.Integer, default=0)
+    last_accessed_at = db.Column(db.DateTime)
+    created_at = db.Column(db.DateTime, default=now)
+    document = db.relationship("Document", backref="external_shares")
 
 
 class AccessLog(db.Model):
@@ -213,15 +246,16 @@ def create_app(config=None):
         resp.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; "
             "style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
-            "font-src https://cdn.jsdelivr.net; img-src 'self' data:; "
-            "connect-src 'self'; frame-ancestors 'none'")
+            "font-src 'self' https://cdn.jsdelivr.net data:; "
+            "img-src 'self' data: blob:; "
+            "connect-src 'self' https://cdn.jsdelivr.net; "
+            "frame-src 'self' blob:; "  # PDF preview of a decrypted file
+            "frame-ancestors 'none'")
         return resp
 
     register_routes(app)
     with app.app_context():
-        db.create_all()
-        if not app.config.get("TESTING"):
-            seed_demo(app)
+        db.create_all()  # empty database: users register themselves
     return app
 
 
@@ -239,11 +273,17 @@ def register_routes(app):
             pw = request.form.get("password", "")
             if not name or "@" not in email or len(pw) < 8:
                 flash("Name, valid email and password (8+ chars) are required.", "danger")
-                return render_template("register.html")
+                return render_template("register.html",
+                                       first_user=User.query.first() is None)
             if User.query.filter_by(email=email).first():
                 flash("This email is already registered.", "danger")
-                return render_template("register.html")
-            user = User(name=name, email=email, password_hash=ph.hash(pw))
+                return render_template("register.html",
+                                       first_user=User.query.first() is None)
+            # No pre-created accounts: the first person to register on a
+            # fresh installation becomes the administrator.
+            first_user = User.query.first() is None
+            user = User(name=name, email=email, password_hash=ph.hash(pw),
+                        role="admin" if first_user else "user")
             db.session.add(user)
             db.session.flush()
             # Keys were generated in the browser; only public keys and the
@@ -257,11 +297,14 @@ def register_routes(app):
                     enc_fingerprint=fingerprint(enc_pub),
                     sign_fingerprint=fingerprint(sign_pub),
                     encrypted_private_backup=backup))
-            audit(email, "register", "new account")
+            audit(email, "register",
+                  "first account (administrator)" if first_user else "new account")
             db.session.commit()
-            flash("Account created. Please log in.", "success")
+            flash("Account created. You are the administrator. Please log in."
+                  if first_user else "Account created. Please log in.", "success")
             return redirect(url_for("login"))
-        return render_template("register.html")
+        return render_template("register.html",
+                                       first_user=User.query.first() is None)
 
     @app.route("/login", methods=["GET", "POST"])
     def login():
@@ -326,7 +369,7 @@ def register_routes(app):
                 audit(email, "password-reset-requested", "temporary password issued")
                 alert("password-reset", f"Reset issued for {email}", "low")
                 db.session.commit()
-                flash(f"Demo reset: your temporary password is reset-{token} "
+                flash(f"Password reset: your temporary password is reset-{token} "
                       f"(in real deployment this is emailed). Change it after login.", "warning")
             else:
                 flash("If the account exists, reset instructions were issued.", "info")
@@ -426,12 +469,187 @@ def register_routes(app):
         db.session.commit()
         return jsonify(ok=True, document_id=doc.id)
 
+    # ------------------------------------------------ external link sharing
+    def _expiry_from_form():
+        choice = request.form.get("expiry", "7d")
+        hours = {"1h": 1, "24h": 24, "7d": 24 * 7}.get(choice)
+        expires = now() + timedelta(hours=hours) if hours else None
+        if choice == "custom" and request.form.get("custom_expiry"):
+            try:
+                expires = datetime.fromisoformat(request.form["custom_expiry"])
+            except ValueError:
+                expires = None
+        return expires
+
+    @app.route("/documents/share-external", methods=["POST"])
+    @login_required
+    def share_external():
+        """Encrypted file for a person without an account.
+
+        The share password never reaches this server: the browser derived
+        the AES key from it (PBKDF2) and sends only ciphertext + salt +
+        nonce + signature. We return an unguessable link the sender can
+        copy into WhatsApp or email; the password is told separately.
+        """
+        f = request.files.get("encrypted_file")
+        filename = request.form.get("original_filename", "")
+        ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else ""
+        if not f or ext not in ALLOWED_EXT:
+            return jsonify(error="Only PDF, DOCX or TXT documents are allowed."), 400
+        if not request.form.get("salt") or not request.form.get("nonce"):
+            return jsonify(error="Missing encryption salt/nonce."), 400
+        blob = f.read()
+        if len(blob) > MAX_BYTES:
+            return jsonify(error="File too large (max 10 MB)."), 400
+        stored = uuid.uuid4().hex + ".enc"
+        with open(os.path.join(app.config["UPLOAD_DIR"], stored), "wb") as fh:
+            fh.write(blob)
+        try:
+            doc_id = str(uuid.UUID(request.form.get("document_id", "")))
+        except ValueError:
+            doc_id = str(uuid.uuid4())
+        doc = Document(
+            id=doc_id, sender_id=current_user.id,
+            title=request.form.get("title", "Untitled")[:200],
+            description=request.form.get("description", "")[:1000],
+            original_filename=secure_filename(filename),
+            file_size=request.form.get("file_size", type=int),
+            sha256=request.form.get("sha256", ""),
+            manifest=request.form.get("manifest", ""),
+            signature=request.form.get("signature", ""),
+            encrypted_path=stored, nonce=request.form.get("nonce", ""))
+        db.session.add(doc)
+        db.session.flush()
+        ext_share = ExternalShare(
+            document_id=doc.id,
+            token=secrets.token_urlsafe(32),  # 256-bit random, unguessable
+            recipient_label=request.form.get("recipient_label", "")[:160],
+            salt=request.form.get("salt", ""),
+            allow_download=request.form.get("allow_download") == "1",
+            expires_at=_expiry_from_form())
+        db.session.add(ext_share)
+        audit(current_user.email, "external-link-created",
+              f"doc {doc.id} label={ext_share.recipient_label!r}")
+        db.session.commit()
+        return jsonify(ok=True, document_id=doc.id,
+                       link=url_for("public_share", token=ext_share.token,
+                                    _external=True))
+
+    def _external_state(ext_share):
+        """Return (state, message): ok | revoked | expired | locked."""
+        if ext_share is None:
+            return "notfound", "This link is not valid."
+        if ext_share.revoked:
+            return "revoked", "The sender has revoked this link. The document can no longer be opened."
+        if ext_share.expires_at and ext_share.expires_at < now():
+            return "expired", "This link has expired. Ask the sender to share the document again."
+        if ext_share.locked_until and ext_share.locked_until > now():
+            return "locked", ("Too many wrong password attempts. This link is "
+                              "temporarily locked; try again later.")
+        return "ok", ""
+
+    def _get_external(token):
+        return ExternalShare.query.filter_by(token=token).first()
+
+    @app.route("/s/<token>")
+    def public_share(token):
+        """Public page: no login. Password is checked in the browser by
+        trying to decrypt - the server never sees the password."""
+        ext_share = _get_external(token)
+        state, message = _external_state(ext_share)
+        if ext_share is None:
+            return render_template("share_public.html", state=state,
+                                   message=message, share=None), 404
+        return render_template("share_public.html", state=state, message=message,
+                               share=ext_share, doc=ext_share.document)
+
+    @app.route("/api/s/<token>/meta")
+    def public_share_meta(token):
+        ext_share = _get_external(token)
+        state, message = _external_state(ext_share)
+        if state != "ok":
+            return jsonify(error=message, state=state), 403
+        doc = ext_share.document
+        sender_key = current_key(doc.sender)
+        return jsonify(
+            salt=ext_share.salt, nonce=doc.nonce, manifest=doc.manifest,
+            signature=doc.signature, sha256=doc.sha256,
+            filename=doc.original_filename,
+            allow_download=ext_share.allow_download,
+            sender_name=doc.sender.name, sender_email=doc.sender.email,
+            sender_sign_public_key=sender_key.sign_public_key if sender_key else "",
+            sender_fingerprint=sender_key.sign_fingerprint if sender_key else "")
+
+    @app.route("/api/s/<token>/payload")
+    def public_share_payload(token):
+        ext_share = _get_external(token)
+        state, message = _external_state(ext_share)
+        if state != "ok":
+            return jsonify(error=message, state=state), 403
+        if not ext_share.allow_download and request.args.get("download") == "1":
+            abort(403, "Sender disabled downloads for this document.")
+        path = os.path.join(app.config["UPLOAD_DIR"], ext_share.document.encrypted_path)
+        db.session.add(AccessLog(document_id=ext_share.document_id, user_id=None,
+                                 action="external-view", success=True,
+                                 detail=ext_share.recipient_label[:255]))
+        db.session.commit()
+        return send_file(path, mimetype="application/octet-stream")
+
+    @app.route("/api/s/<token>/attempt", methods=["POST"])
+    def public_share_attempt(token):
+        """Password attempts are reported by the browser because decryption
+        happens there. 10 reported failures lock the link for 15 minutes.
+        Honest limit: a technical attacker could skip reporting, so the
+        real protection is PBKDF2 (150k iterations) + a strong password."""
+        ext_share = _get_external(token)
+        if ext_share is None:
+            return jsonify(error="This link is not valid."), 404
+        data = request.get_json(force=True, silent=True) or {}
+        if data.get("success"):
+            ext_share.failed_attempts = 0
+            ext_share.access_count += 1
+            ext_share.last_accessed_at = now()
+            audit("external-link", "external-opened",
+                  f"doc {ext_share.document_id} label={ext_share.recipient_label!r}")
+            db.session.commit()
+            return jsonify(ok=True)
+        ext_share.failed_attempts += 1
+        remaining = max(0, 10 - ext_share.failed_attempts)
+        if ext_share.failed_attempts >= 10:
+            ext_share.locked_until = now() + timedelta(minutes=15)
+            ext_share.failed_attempts = 0
+            alert("external-link-locked",
+                  f"Link for doc {ext_share.document_id} locked after "
+                  f"10 wrong passwords", "high")
+            audit("external-link", "external-locked",
+                  f"doc {ext_share.document_id}")
+        db.session.commit()
+        return jsonify(ok=True, attempts_remaining=remaining,
+                       locked=remaining == 0)
+
+    @app.route("/external/<int:ext_id>/revoke", methods=["POST"])
+    @login_required
+    def revoke_external(ext_id):
+        ext_share = db.session.get(ExternalShare, ext_id)
+        if not ext_share or ext_share.document.sender_id != current_user.id:
+            abort(403)
+        ext_share.revoked = True
+        audit(current_user.email, "external-link-revoked", f"share {ext_share.id}")
+        db.session.commit()
+        flash("Link revoked. It will no longer open. Note: copies already "
+              "downloaded cannot be taken back.", "info")
+        return redirect(url_for("sent"))
+
     @app.route("/sent")
     @login_required
     def sent():
         docs = Document.query.filter_by(sender_id=current_user.id) \
             .order_by(Document.created_at.desc()).all()
-        return render_template("sent.html", docs=docs)
+        external = (ExternalShare.query.join(Document)
+                    .filter(Document.sender_id == current_user.id)
+                    .order_by(ExternalShare.created_at.desc()).all())
+        return render_template("sent.html", docs=docs, external=external,
+                               now=now())
 
     @app.route("/received")
     @login_required
@@ -659,26 +877,6 @@ def register_routes(app):
                                    AuditEvent.id.desc()).limit(100).all(),
                                chain_ok=verify_audit_chain())
 
-
-# ---------------------------------------------------------------- seed
-def seed_demo(app):
-    """Demo accounts so sir can log in immediately. Demo data only.
-    Keys are generated here with the cryptography library in exactly the
-    same format the browser uses, so the vault passphrase unlocks them."""
-    if User.query.first():
-        return
-    from seed_data import make_demo_user, make_sample_document
-    admin = make_demo_user("Admin", "admin@secureshare.local", "Admin@123", "admin")
-    sender = make_demo_user("Usman Akbar", "usman@secureshare.local", "Usman@123", "user")
-    receiver = make_demo_user("Ali Receiver", "ali@secureshare.local", "Ali@12345", "user")
-    db.session.add_all([admin, sender, receiver])
-    db.session.flush()
-    make_sample_document(app, sender, receiver)
-    audit("system", "seed", "demo accounts created")
-    db.session.commit()
-    print("Demo accounts: admin@secureshare.local/Admin@123, "
-          "usman@secureshare.local/Usman@123, ali@secureshare.local/Ali@12345, "
-          "vault passphrase for all demo keys: vault123")
 
 
 app = create_app()
