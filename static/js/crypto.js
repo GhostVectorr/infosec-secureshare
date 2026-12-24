@@ -90,3 +90,39 @@ async function decryptReceived(ciphertext, meta, encPrivate){
   const receivedHash = await sha256Hex(plain);
   return {plain, sigOk, receivedHash, hashOk: receivedHash === meta.sha256};
 }
+
+// External link sharing: receiver has NO account and NO RSA key pair, so
+// the AES key is derived from a share password the sender chooses and
+// tells the receiver separately (call / in person - not in the same
+// WhatsApp message as the link). PBKDF2 150,000 iterations + random salt
+// makes password guessing slow. The manifest is still signed with the
+// sender's RSA-PSS key, so the receiver can verify who sent the file.
+async function encryptForExternal(fileBuf, sharePassword, signPrivate, meta){
+  const sha = await sha256Hex(fileBuf);
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const aesKey = await vaultKey(sharePassword, salt); // PBKDF2 -> AES-256
+  const nonce = crypto.getRandomValues(new Uint8Array(12));
+  const ciphertext = await crypto.subtle.encrypt({name:'AES-GCM',iv:nonce}, aesKey, fileBuf);
+  const manifest = JSON.stringify({document_id:meta.document_id, sender_id:meta.sender_id,
+    recipient:'external-link', recipient_label:meta.recipient_label||'',
+    filename:meta.filename, file_size:meta.file_size,
+    created_at:new Date().toISOString(), sha256:sha});
+  const signature = await crypto.subtle.sign({name:'RSA-PSS',saltLength:32},
+    signPrivate, enc.encode(manifest));
+  return {ciphertext, nonce:b64(nonce), salt:b64(salt),
+          manifest, signature:b64(signature), sha256:sha};
+}
+
+// Receiver side (public link page, no login): verify sender signature,
+// derive the key from the typed password, decrypt. A wrong password makes
+// AES-GCM decryption throw - the file simply does not open.
+async function decryptExternal(ciphertext, meta, sharePassword){
+  const sigOk = await crypto.subtle.verify({name:'RSA-PSS',saltLength:32},
+    await importSignPublic(meta.sender_sign_public_key),
+    unb64(meta.signature), enc.encode(meta.manifest));
+  const aesKey = await vaultKey(sharePassword, unb64(meta.salt));
+  const plain = await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(meta.nonce)},
+    aesKey, ciphertext); // throws if password wrong or file tampered
+  const receivedHash = await sha256Hex(plain);
+  return {plain, sigOk, receivedHash, hashOk: receivedHash === meta.sha256};
+}
