@@ -26,18 +26,4 @@ Download encrypted private-key backup</a>
 <p class="small text-muted">Rotation revokes the old version for new shares.
 Old documents still need the old private key, so keep the old backup safe.</p>
 </div></div>{% endblock %}
-{% block scripts %}<script>
-document.getElementById('rotateBtn').onclick=async()=>{
- const st=document.getElementById('status');
- st.textContent='Generating RSA-3072 keys...';
- try{
-  const k=await generateKeys(document.getElementById('vaultPass').value);
-  const res=await fetch('/keys/save',{method:'POST',
-   headers:{'Content-Type':'application/json','X-CSRFToken':'{{ csrf_token() }}'},
-   body:JSON.stringify(k)});
-  const d=await res.json();
-  st.textContent='New keys saved, version '+d.version+'. Reloading...';
-  setTimeout(()=>location.reload(),800);
- }catch(e){st.textContent='Failed: '+e.message;}
-};
-</script>{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/keys.js') }}"></script>{% endblock %}

@@ -1,0 +1,29 @@
+{% extends "base.html" %}{% block content %}
+<h3>Secure Document</h3>
+{% if state != 'ok' %}
+<div class="alert alert-danger">{{ message }}</div>
+<p class="text-muted">If you think this is a mistake, contact the sender and
+ask them to share the document again.</p>
+{% else %}
+<div class="card shadow-sm position-relative overflow-hidden"><div class="card-body">
+<div class="watermark">{{ share.recipient_label or 'External receiver' }}</div>
+<p><b>Title:</b> {{ doc.title }}<br>
+<b>File:</b> {{ doc.original_filename }} ({{ doc.file_size }} bytes)<br>
+<b>Sender:</b> {{ doc.sender.name }} ({{ doc.sender.email }})<br>
+<b>Expires:</b> {{ share.expires_at or 'No expiry' }}<br>
+<b>Download allowed:</b> {{ 'Yes' if share.allow_download else 'No (view in browser only)' }}</p>
+<p class="text-muted">This document is encrypted. Enter the password the sender
+gave you separately. The password is checked in your browser - it is never
+sent to the server. Without the correct password the file cannot be opened.</p>
+<label class="form-label">Share password</label>
+<input class="form-control" type="password" id="sharePass" autocomplete="off">
+<button class="btn btn-primary mt-3" id="openBtn" data-token="{{ share.token }}">Open document</button>
+<div id="result" class="mt-3"></div>
+<pre id="preview" class="bg-light p-3 mt-3" style="white-space:pre-wrap"></pre>
+<div id="pdfPreview"></div>
+</div></div>
+<p class="small text-muted mt-2">View-only means no download button is shown.
+It cannot stop screenshots or photos of the screen.</p>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if state == 'ok' %}<script src="{{ url_for('static', filename='js/share.js') }}"></script>{% endif %}{% endblock %}

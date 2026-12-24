@@ -6,16 +6,19 @@ Digital Signatures and Access Control.</p>
 <p>Documents are encrypted in your browser with <b>AES-256-GCM</b>. The AES key is
 protected with the receiver's <b>RSA-OAEP</b> public key, the document manifest is
 signed with <b>RSA-PSS</b>, and <b>SHA-256</b> detects any tampering.
-The server never sees your plain document or private key.</p>
+The server never sees your plain document or private key.
+You can also share with a person who has <b>no account</b>: create a
+password-protected link and send it by WhatsApp or email - the file opens
+only with the password you tell them separately.</p>
 <a class="btn btn-primary btn-lg" href="{{ url_for('register') }}">Create account</a>
 <a class="btn btn-outline-primary btn-lg" href="{{ url_for('login') }}">Login</a>
 </div><div class="col-md-5"><div class="card shadow"><div class="card-body">
-<h5>Demo accounts (for sir)</h5>
-<ul class="mb-0">
-<li>Admin: admin@secureshare.local / Admin@123</li>
-<li>Sender: usman@secureshare.local / Usman@123</li>
-<li>Receiver: ali@secureshare.local / Ali@12345</li>
-<li>Vault passphrase (demo keys): vault123</li></ul>
+<h5>Get started</h5>
+<p class="mb-2">Create your own account to send and receive encrypted
+documents. Your RSA key pairs are generated in your browser and protected
+by a vault passphrase that only you choose.</p>
+<p class="small text-muted mb-0">The first account registered on a fresh
+installation becomes the administrator.</p>
 </div></div></div></div>
 <div class="row g-3">
 {% for t,d in [('AES-256-GCM','Authenticated encryption of the document in the browser.'),

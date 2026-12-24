@@ -1,5 +1,8 @@
 {% extends "base.html" %}{% block content %}
 <h3>Sent Documents</h3>
+{% if request.args.get("shared") %}<div class="alert alert-success">Document encrypted and shared successfully. It is listed below.</div>{% endif %}
+
+<h5 class="mt-3">Shared with registered users</h5>
 <table class="table"><tr><th>Title</th><th>File</th><th>Shared with</th>
 <th>Expiry</th><th>Status</th><th>Action</th></tr>
 {% for d in docs %}{% for s in d.shares %}<tr>
@@ -14,5 +17,38 @@
 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 <button class="btn btn-sm btn-outline-danger">Revoke</button></form>{% endif %}</td>
 </tr>{% endfor %}{% endfor %}</table>
-<p class="small text-muted">Revocation blocks future access in this app. It cannot
-delete copies the receiver already downloaded.</p>{% endblock %}
+
+<h5 class="mt-4">External links (email / WhatsApp)</h5>
+{% if external %}
+<table class="table"><tr><th>Title</th><th>File</th><th>Receiver label</th>
+<th>Expiry</th><th>Opened</th><th>Status</th><th>Action</th></tr>
+{% for e in external %}<tr>
+<td>{{e.document.title}}</td><td>{{e.document.original_filename}}</td>
+<td>{{e.recipient_label or '-'}}</td>
+<td>{{e.expires_at or 'No expiry'}}</td>
+<td>{{e.access_count}} time(s)</td>
+<td>{% if e.revoked %}<span class="badge bg-danger">Revoked</span>
+{% elif e.expires_at and e.expires_at < now %}<span class="badge bg-secondary">Expired</span>
+{% elif e.locked_until and e.locked_until > now %}<span class="badge bg-warning text-dark">Locked</span>
+{% else %}<span class="badge bg-success">Active</span>{% endif %}
+{% if not e.allow_download %}<span class="badge bg-info text-dark">View only</span>{% endif %}</td>
+<td>
+<button class="btn btn-sm btn-outline-primary copyBtn"
+ data-link="{{ url_for('public_share', token=e.token, _external=True) }}">Copy link</button>
+<a class="btn btn-sm btn-success" target="_blank" rel="noopener"
+ href="https://wa.me/?text={{ ('Assalam-o-Alaikum, I have shared a secure document with you: ' ~ url_for('public_share', token=e.token, _external=True) ~ ' - it is password protected, I will tell you the password separately.')|urlencode }}">WhatsApp</a>
+<a class="btn btn-sm btn-outline-secondary"
+ href="mailto:?subject={{ 'Secure document for you'|urlencode }}&amp;body={{ ('Assalam-o-Alaikum, I have shared a secure document with you: ' ~ url_for('public_share', token=e.token, _external=True) ~ ' - it is password protected, I will tell you the password separately.')|urlencode }}">Email</a>
+{% if not e.revoked %}<form method="post" class="d-inline"
+ action="{{ url_for('revoke_external', ext_id=e.id) }}">
+<input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+<button class="btn btn-sm btn-outline-danger">Revoke link</button></form>{% endif %}
+</td></tr>{% endfor %}</table>
+{% else %}
+<p class="text-muted">No external links yet. Create one from Upload &amp; Share.</p>
+{% endif %}
+<p class="small text-muted">Revocation blocks future access. It cannot
+delete copies the receiver already downloaded. The share password is never
+stored here - if you forget it, create a new link with a new password.</p>
+{% endblock %}
+{% block scripts %}<script src="{{ url_for('static', filename='js/sent.js') }}"></script>{% endblock %}
